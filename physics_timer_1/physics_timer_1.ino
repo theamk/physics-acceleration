@@ -49,6 +49,10 @@ const int BUTTON_K2   = 9; // left button, ARM
 const int I2C_SDA     = A4;
 const int I2C_SCL     = A5;
 
+// sensor idle value, will not go ready if sensor is not idle
+// use 0/1 to enable, -1 to disable (any sensor change works)
+const int IDLE_VALUE = 0;  
+
 const int INPUT_START = A4; // SDA
 const int INPUT_STOP = A5; // SCL
 
@@ -103,21 +107,34 @@ int start_stop_pressed = 0;
 bool manual_override = false;
 
 void loop() {
+  int show_nonidle = (millis() % 256) > 128;
+
   if (start_blink) {
     digitalWrite(LED_GREEN, HIGH);
     start_blink--;
+  } else if (mode == MODE_RESET && show_nonidle && IDLE_VALUE != -1 && IDLE_VALUE != digitalRead(INPUT_START)) {
+    digitalWrite(LED_GREEN, HIGH);
   } else {
     digitalWrite(LED_GREEN, LOW);
   }
   if (stop_blink) {
     digitalWrite(LED_RED, HIGH);
     stop_blink--;
+  } else if (mode == MODE_RESET && show_nonidle && IDLE_VALUE != -1 && IDLE_VALUE != digitalRead(INPUT_STOP)) {
+    digitalWrite(LED_RED, HIGH);
   } else {
     digitalWrite(LED_RED, LOW);
   }
 
+  bool nono_out = false;
   if (digitalRead(BUTTON_K2) == LOW) {
-    if (arm_long_pressed > 30) {
+    if (IDLE_VALUE != -1 && 
+        (IDLE_VALUE != digitalRead(INPUT_START) ||
+         IDLE_VALUE != digitalRead(INPUT_STOP))) {
+      // do not arm, sensors are not idle
+      nono_out = true;
+      mode = MODE_RESET; // long press gets us to reset state
+    } else if (arm_long_pressed > 30) {
       mode = MODE_RESET; // long press gets us to reset state
     } else {
       mode = MODE_ARMED; // short press gets us to ARMED state
@@ -144,7 +161,12 @@ void loop() {
     start_stop_pressed--; // debounce timer
   }
 
-  if (mode == MODE_RESET) { 
+  if (nono_out) {
+    static uint8_t no[8] = {0x0, 0x54, 0x5C, 0x0}; // " no " 
+    display.setSegments(no);
+    digitalWrite(LED_YELLOW, LOW);
+    digitalWrite(LED_BLUE, LOW); 
+  } else if (mode == MODE_RESET) { 
     // startup, show all dashes
     static uint8_t all_dashes[8] = {0x40, 0x40, 0x40, 0x40}; 
     display.setSegments(all_dashes);
